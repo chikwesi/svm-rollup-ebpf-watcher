@@ -1,6 +1,6 @@
 # Capstone: an SVM rollup with eBPF observability
 
-- **Status:** idea — architecture and user stories still to come.
+- **Status:** complete — built, tested, and measured; evidence in `README.md`.
 - **Course:** Amussis, SVM Engineering cohort.
 - **The rollup is new.** `../Basic_Rollup` (SOL-transfer rollup: HTTP API,
   sequencer, Agave SVM execution, account state, receipts, optional settlement) is a
