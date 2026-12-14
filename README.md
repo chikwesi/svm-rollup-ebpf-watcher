@@ -4,10 +4,17 @@ A new SVM rollup for SOL transfers, settled on a local chain, with eBPF probes t
 show where each transaction's time goes. One run produces a timeline for the
 Firefox Profiler and a summary with seven metrics.
 
+> Paths beginning with `../` in `IMPLEMENTATION_PLAN.md` refer to the author's local
+> workspace, not to this repository. Everything the project needs is in this
+> repository; the sample it refers to is
+> [Basic Rollup](https://github.com/bergabman/Basic_Rollup).
+
 - What and why: [`CAPSTONE.md`](CAPSTONE.md)
 - User stories: [`docs/user-stories.md`](docs/user-stories.md)
-- Architecture: [`architecture/workspace.dsl`](architecture/workspace.dsl)
+- Architecture and step-by-step flow: [`docs/architecture.md`](docs/architecture.md)
+- C4 model: [`architecture/workspace.dsl`](architecture/workspace.dsl)
 - Decisions and their costs: [`DECISIONS.md`](DECISIONS.md)
+- Demo script: [`DEMO.md`](DEMO.md)
 
 ## What one run found
 
@@ -44,8 +51,113 @@ Measurement cost: median transfer 18,005 µs without probes, 18,148 µs with: **
 | `client/` | `initialize`, `join`, `pay`, `check`, `leave`, `run` (the normal-load scenario) |
 | `probes/` | eBPF programs (aya-ebpf): uprobes, kprobes, tracepoints, TC classifier |
 | `collector/` | Loads the probes, reads events, writes `trace.json` and `summary.json` |
-| `xtask/` | `verify`, `run`, `run --no-probes`, `cost` |
+| `xtask/` | `verify`, `run`, `run --no-probes`, `demo`, `cost` |
 | `scripts/` | Start the chain (Mac) and the rollup (VM) by hand |
+
+## Technologies
+
+Every direct dependency, its resolved version, why it is here, and the alternative
+I rejected. Versions are from `Cargo.lock`; the Agave crates are pinned with `=`
+because their internal types and feature set must match.
+
+### Runtime and environment
+
+| Dependency | Version | Why | Alternative rejected |
+|---|---|---|---|
+| Rust (stable) | 1.100.1 (VM), 1.100.0 (Mac) | The language for every part; Agave 4.4.1 requires a recent toolchain. | Pinning an older toolchain: loses the crates' MSRV fixes. |
+| Rust nightly + `bpf-linker` | nightly, 0.13.0 | eBPF needs the `bpfel-unknown-none` target and BTF, which stable Rust cannot build. | Writing the probes in C with libbpf: a second language and toolchain. |
+| Cargo, rustfmt, clippy | bundled | Builds, formatting and lints; `xtask verify` runs all three. | No lint gate: warnings and style drift would go unnoticed. |
+| Solana CLI + `cargo-build-sbf` | 4.4.2 | Builds the Anchor program to SBF and deploys it to the local chain. | `anchor build`: same compiler underneath, one more wrapper. |
+| Anchor CLI | 1.2.2 | Matches `anchor-lang` 1.2.2 and the program's discriminator and IDL rules. | Anchor 2.0 (release candidate), Anchor 1.1.2 (older IDL). |
+| Surfpool | 1.10.0 | A local chain with a fast slot and simple deployment; runs the settlement program end to end. | `solana-test-validator`: slower to start, needs the full validator; LiteSVM: no running RPC chain. |
+| Lima | 1.x, kernel 7.3 aarch64 | A real Linux kernel on the Mac; eBPF cannot load on macOS. | Docker Desktop: a more indirect VM boundary; a cloud VM: costs money and changes the network. |
+| Firefox Profiler | web | Opens the Chrome Trace Event Format directly and draws one track per thread. | Perfetto: also works, but its UI is heavier for this trace; speedscope: fewer thread views. |
+| Structurizr DSL | 2025.x | The C4 model behind `architecture/workspace.dsl`; validates and inspects cleanly. | A hand-drawn diagram: drifts from the code; Mermaid only: less structure for components and flows. |
+
+### Rollup
+
+| Dependency | Version | Why | Alternative rejected |
+|---|---|---|---|
+| `solana-svm` | 4.4.1 | `TransactionBatchProcessor` executes a batch of real Solana transactions without the validator. This is the core of the rollup. | `solana-program-test`: a test harness with its own bank, not a serving path. |
+| `solana-program-runtime` | 4.4.1 | Program cache, SBF builtins and the execution budget types the SVM needs. | Reimplementing the runtime: months of work for no benefit. |
+| `solana-runtime-transaction` | 4.4.1 | `RuntimeTransaction` and `TransactionMeta` are the input types of the batch processor. | A hand-written wrapper: must track Agave's internal changes. |
+| `solana-svm-transaction` | 6.0.0 | `SVMStaticMessage`, the message view the SVM reads account keys from. | Version-specific message code: breaks on the next Agave release. |
+| `solana-svm-callback` | 4.4.1 | `TransactionProcessingCallback` is how the SVM asks the rollup for account data. | Loading accounts eagerly for every transaction: wrong results for writes and duplicates. |
+| `agave-feature-set` | 4.4.1 | Reproduces the set of features Mainnet had inactive at 4.4.1, so execution matches. | `FeatureSet::all_enabled()`: would enable behaviour Mainnet did not have. |
+| `agave-reserved-account-keys` | 4.4.1 | The reserved-key set used while loading accounts and charging fees. | A hand-written list: incomplete and easy to drift. |
+| `solana-system-program` | 4.4.1 | Executes the System `transfer`; the only program the rollup runs. | Reimplementing the transfer: would no longer be the SVM's rules. |
+| `solana-system-interface` | 3.3.0 | `SystemInstruction`, with the `bincode` feature, to read the transfer out of the instruction data before execution. | Parsing the instruction bytes by hand: silent breakage on a layout change. |
+| `solana-fee` | 4.4.1 | Fee features and the rules for what a transaction pays. | Reimplementing fee calculation: differs by feature set. |
+| `solana-fee-structure` | 4.1.0 | `FeeStructure` for the fee calculation. | Hard-coded fees: wrong after a fee change. |
+| `solana-account` | 5.4.0 | `AccountSharedData` is the account representation the SVM reads and writes. | `solana-sdk`: pulls the monolithic crate and older versions. |
+| `solana-transaction` | 5.1.0 | `VersionedTransaction` and `SanitizedTransaction` for decoding and validation. | Parsing the wire format by hand: unsafe and incomplete. |
+| `solana-message` | 5.1.0 | v1 messages with their own compute limit, and the sanitized message view. | Legacy-only messages: no per-message compute limit. |
+| `solana-instruction` | 4.0.0 | `Instruction` and `AccountMeta` for the settlement calls. | Raw instruction bytes: no type checking. |
+| `solana-pubkey` | 4.4.0 | `Pubkey` parsing, formatting and comparison everywhere. | `[u8; 32]`: loses base58 parsing and display. |
+| `solana-signature` | 3.6.0 | `Signature` keys receipts and timeline events. | `[u8; 64]`: no parsing or display. |
+| `solana-hash` | 4.7.0 | Blockhash type for the recent-blockhash queue. | `[u8; 32]`: no parsing or display. |
+| `solana-keypair` | 4.0.1 | Reads the sequencer and fee-payer keypairs and signs. | `ed25519-dalek` directly: more code, same result. |
+| `solana-signer` | 4.0.0 | The `Signer` trait used by the fee payer and sequencer. | Keypair-only methods: ties callers to one type. |
+| `solana-clock` | 4.0.0 | `Slot` and `MAX_PROCESSING_AGE` for the blockhash queue. | Constants in the rollup: drift from Agave. |
+| `solana-rent` | 4.5.0 | Rent and the rent reserve used in fee and join checks. | Hard-coded lamports: wrong if rent changes. |
+| `solana-sdk-ids` | 3.1.0 | The System program id and other well-known ids. | String constants: parsing on every use. |
+| `solana-bincode` | 4.0.0 | `limited_deserialize` for instruction data, with a size limit. | `bincode`: no size-limited helper. |
+| `solana-packet` | 4.5.0 | `PACKET_DATA_SIZE`, the wire-size limit a validator enforces. | A literal: silently wrong if Agave changes it. |
+| `solana-commitment-config` | 3.1.1 | Commitment level for the settlement RPC calls. | A string literal at each call. |
+| `solana-rpc-client` | 4.4.1 | Blocking JSON-RPC to Surfpool for commitment reads and `exit`. | `reqwest` and hand-written JSON-RPC: more code, no typed errors. |
+| `settlement` (path) | 0.1.0 | Shares instruction data and account layouts with the program; one source of truth. | Duplicating the layouts in the rollup and client. |
+| `wincode` | 0.6.3 | The transaction wire format Agave 4.x uses for decode and encode. | `bincode`: different wire format; `serde_json`: not what a validator receives. |
+| `axum` | 0.8.9 | HTTP routing and JSON on top of tokio; small and typed. | `actix-web`: a second runtime; `hyper` directly: more boilerplate. |
+| `tokio` | 1.54.2 | Async runtime, `mpsc`/`oneshot` for the sequencer thread, signals and `AsyncFd`. | `async-std`: less ecosystem support; plain threads: more manual plumbing. |
+| `serde` + `serde_json` | 1.0.230 / 1.0.157 | Request and response bodies, receipts, and both result files. | `simd-json`: speed the rollup does not need; manual JSON: error-prone. |
+| `thiserror` | 2.0.21 | Typed errors such as `SubmitError`, mapped to HTTP status codes. | `anyhow` only: callers could not match the failure kind. |
+| `anyhow` | 1.0.105 | Context-rich errors at the binary and server boundary. | `eyre`: similar, but adds a dependency tree for no gain. |
+| `base64` | 0.22.1 | Carries wire transactions in JSON. | Hex: twice the size; `serde_bytes`: binary JSON is not portable. |
+| `log` + `env_logger` | 0.4.35 / 0.11.13 | Rollup logging controlled by `RUST_LOG`. | `tracing`: spans and subscribers are more than this needs. |
+| `http-body-util`, `tower` (dev) | 0.1.5 / 0.5.3 | Drive the axum router in tests without opening a socket. | A real server and `reqwest`: slower and port-dependent. |
+
+### Client
+
+| Dependency | Version | Why | Alternative rejected |
+|---|---|---|---|
+| `reqwest` (blocking) | 0.12.28 | Calls the rollup's JSON API from a synchronous CLI. | `ureq`: smaller, but `solana-rpc-client` already brings `reqwest`, so this avoids a second HTTP stack. |
+| `anchor-lang` | 1.2.2 | Builds `commit` and `exit` instruction data with the program's discriminator. | Hand-encoded discriminators: one typo deploys a broken call. |
+| `solana-*` crates | as above | Builds, signs and submits the chain transactions for join and leave. | A separate Solana SDK: version skew with the program. |
+
+The client also uses the workspace's `base64`, `serde_json`, `anyhow`, `wincode`
+and `solana-rpc-client`, with the same reasons as in the rollup.
+
+### Settlement program and its tests
+
+| Dependency | Version | Why | Alternative rejected |
+|---|---|---|---|
+| `anchor-lang` | 1.2.2 | Program macros, account validation, PDAs, errors and the instruction discriminator. | A native Solana program: more boilerplate; Pinocchio: faster but less tooling and community support. |
+| `litesvm` | 0.18.4 | Runs the built program in-process for every settlement rule; fast enough for `xtask verify`. | `solana-program-test`: a bank and a runtime, much slower; Surfpool: a network round trip per test. |
+| `solana-transaction-error` | 3.4.0 | The error type LiteSVM returns, so each rejected rule is asserted against the program's own error. | Matching log strings: breaks on any message change. |
+| `solana-account`, `-instruction`, `-keypair`, `-message`, `-signer`, `-transaction`, `-transaction-error` | 3.4.0 / 3.5.1 / 3.1.2 / 4.6.0 / 3.0.1 / 4.3.0 / 3.4.0 | The v3 crate set LiteSVM 0.18's API is built on; they build and sign the test transactions. | The v4 set: cannot resolve in the same workspace as LiteSVM 0.18, which is why these tests have their own workspace. |
+
+### Probes and collector
+
+| Dependency | Version | Why | Alternative rejected |
+|---|---|---|---|
+| `aya-ebpf` | 0.3.0 | eBPF programs in Rust: uprobes, kprobes, tracepoints, TC and maps, with no C. | C with libbpf: a second language and build system; `bpftrace`: cannot be embedded or versioned as a program. |
+| `aya` | 0.16.0 | Loads the object, reads BTF, attaches every program, reads maps and the ring buffer. | `libbpf-rs`: a C dependency and a separate loader; `rbpf`: a VM, not a real attach path. |
+| `tokio` | 1.54.2 | `AsyncFd` on the ring buffer and Unix signal handling for a clean stop. | Busy polling: burns a CPU; `libc::signal`: unsafe and easy to get wrong. |
+| `serde_json` | 1.0.157 | Writes `summary.json` and the trace's JSON. | A hand-written serializer: quoting and number bugs. |
+
+### Protocols and kernel mechanisms
+
+| Mechanism | Why | Alternative rejected |
+|---|---|---|
+| JSON over HTTP | The wallet client's requests and replies; easy to inspect with `curl`. | gRPC: a schema and codegen for six routes. |
+| JSON-RPC | What Surfpool and the Solana RPC client speak. | A custom chain API: no ecosystem tooling. |
+| Chrome Trace Event Format | Opens directly in the Firefox Profiler, one track per thread, with durations and async spans. | pprof: sampling-oriented, not per-transaction spans; a custom HTML viewer: more work, less useful. |
+| BPF ring buffer | Delivers every timed event without blocking the probe; losses are counted, not hidden. | Perf events: per-CPU ordering is harder to rebuild; a hash map: no backpressure. |
+| TC classifier | Counts loopback ingress and always passes the packet. | XDP: needs a driver hook and, for the send path, UDP that this system does not use; a socket filter: sees less. |
+| Tracepoints | Stable `sched` and TCP fields, with offsets read from tracefs at attach time. | Raw kprobes on scheduler internals: more fragile across kernels. |
+| Kprobes | `sock_def_readable` → `tcp_recvmsg` for queue delay, `tcp_close` to clear it. | A socket tracepoint: does not expose the same arrival/read pairing. |
+| Uprobes | The marker functions are the only stable way to time the rollup's own steps. | Instrumenting source lines: breaks under inlining and LTO. |
+| BTF | Lets the collector load the object against the running kernel's types. | Hard-coded struct layouts: kernel-version specific. |
 
 ## Run it
 
@@ -65,6 +177,7 @@ scripts/bootstrap-chain.sh        # Surfpool, deploy, fund keys, initialize sett
 (cd probes && cargo +nightly build --release)   # the eBPF object, once
 cargo xtask verify                              # fmt, clippy -D warnings, all tests
 cargo xtask run                                 # one measured run -> runs/<time>/
+cargo xtask demo                                # the same path, short enough to show live
 cargo xtask cost                                # measurement cost check
 ```
 
@@ -171,3 +284,7 @@ VM build notes: `TMPDIR=$HOME/tmp` (the VM's `/tmp` is a 2 GiB tmpfs);
    request; the run shows that is where 99% of a transfer's time goes.
 3. Give each transaction a request id at the HTTP edge, so the kernel queue delay
    can be tied to a single transaction instead of a socket.
+
+## License
+
+MIT; see [`LICENSE`](LICENSE). The workspace declares it in `Cargo.toml`.

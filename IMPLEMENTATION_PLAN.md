@@ -1,11 +1,13 @@
 # Implementation plan
 
-**Progress (2026-12-14): all phases built and verified.** `cargo xtask verify`
-passes (31 tests: rollup incl. HTTP API, collector, xtask, settlement program in LiteSVM); a full
-normal-load run produces all seven metrics with 0 lost events; measurement costs
-+0.8%. Every user story is mapped to its evidence in `README.md`. Deviations and
-fixes are in `DECISIONS.md` (§3 Surfpool on the Mac, §8 folded markers, §9
-transaction matching, §10 queue-delay close probe, §11 settlement trait).
+**Progress (2026-12-15): all phases built and verified, submission documents added.**
+`cargo xtask verify` passes (31 tests: rollup incl. HTTP API, collector, xtask,
+settlement program in LiteSVM); a full normal-load run produces all seven metrics
+with 0 lost events; measurement costs +0.8%. Every user story is mapped to its
+evidence in `README.md`. Deviations and fixes are in `DECISIONS.md` (restructured to
+the course's decision format). The submission set also has
+`docs/architecture.md` (diagram and flows), `docs/presentation.md`, `DEMO.md`,
+`LICENSE`, and the `cargo xtask demo` task.
 
 Handoff document for building the capstone. Read this first, then:
 

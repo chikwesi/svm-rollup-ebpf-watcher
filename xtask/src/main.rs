@@ -20,6 +20,7 @@ Tasks:
   verify            Format check, clippy with warnings denied, every test
   run               One normal-load run with measurement; results in runs/<time>/
   run --no-probes   The same scenario without measurement (for the cost check)
+  demo              A short measured run for the live demo (3 wallets, 30 transfers)
   cost              A run without and a run with probes; compares median latency";
 
 /// The chain as the VM sees it: Surfpool on the Mac.
@@ -28,9 +29,25 @@ const ROLLUP_URL: &str = "http://127.0.0.1:8080";
 const ROLLUP_BINARY: &str = "target/release/rollup";
 
 /// The normal-load scenario from docs/user-stories.md, "Measurable limits".
-const WALLETS: u32 = 10;
-const RATE_PER_SECOND: u32 = 20;
-const SECONDS: u32 = 60;
+const NORMAL: Scenario = Scenario {
+    wallets: 10,
+    rate_per_second: 20,
+    seconds: 60,
+};
+
+/// The same path as `run`, small enough to show live in about three minutes.
+const DEMO: Scenario = Scenario {
+    wallets: 3,
+    rate_per_second: 5,
+    seconds: 6,
+};
+
+#[derive(Clone, Copy)]
+struct Scenario {
+    wallets: u32,
+    rate_per_second: u32,
+    seconds: u32,
+}
 
 /// Measurement may slow the median transfer by at most this much.
 const MAX_COST_PERCENT: f64 = 5.0;
@@ -46,8 +63,9 @@ fn main() -> Result<()> {
         .as_slice()
     {
         ["verify"] => verify(),
-        ["run"] => run(Probes::On).map(|_| ()),
-        ["run", "--no-probes"] => run(Probes::Off).map(|_| ()),
+        ["run"] => run(Probes::On, NORMAL).map(|_| ()),
+        ["run", "--no-probes"] => run(Probes::Off, NORMAL).map(|_| ()),
+        ["demo"] => run(Probes::On, DEMO).map(|_| ()),
         ["cost"] => cost(),
         _ => bail!("{USAGE}"),
     }
@@ -92,7 +110,7 @@ enum Probes {
 }
 
 /// One run of the scenario. Returns the folder it wrote.
-fn run(probes: Probes) -> Result<PathBuf> {
+fn run(probes: Probes, scenario: Scenario) -> Result<PathBuf> {
     ensure!(
         chain_is_up(),
         "the local chain at {CHAIN_URL} does not answer; run scripts/bootstrap-chain.sh on the Mac"
@@ -131,9 +149,9 @@ fn run(probes: Probes) -> Result<PathBuf> {
             &program_id,
             CHAIN_URL,
             ROLLUP_URL,
-            &WALLETS.to_string(),
-            &RATE_PER_SECOND.to_string(),
-            &SECONDS.to_string(),
+            &scenario.wallets.to_string(),
+            &scenario.rate_per_second.to_string(),
+            &scenario.seconds.to_string(),
         ])
         .stderr(Stdio::inherit())
         .output()
@@ -143,15 +161,27 @@ fn run(probes: Probes) -> Result<PathBuf> {
 
     if let Some(collector) = collector {
         collector.finish()?;
+        // A run with traffic over loopback must see packets. A zero here means the
+        // classifier attached but never fired, and the summary would present a
+        // missing metric as a real zero.
+        let summary: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(dir.join("summary.json"))?)?;
+        let packets = summary["metrics"]["1_ingress"]["packets"]
+            .as_u64()
+            .unwrap_or(0);
+        ensure!(
+            packets > 0,
+            "the ingress classifier saw no loopback packets; the run has no metric 1"
+        );
     }
 
     fs::write(
         dir.join("settings.json"),
         serde_json::to_string_pretty(&serde_json::json!({
             "probes": probes == Probes::On,
-            "wallets": WALLETS,
-            "rate_per_second": RATE_PER_SECOND,
-            "seconds": SECONDS,
+            "wallets": scenario.wallets,
+            "rate_per_second": scenario.rate_per_second,
+            "seconds": scenario.seconds,
             "wall_clock_seconds": started.elapsed().as_secs_f64(),
             "chain": CHAIN_URL,
             "versions": versions(),
@@ -162,8 +192,8 @@ fn run(probes: Probes) -> Result<PathBuf> {
 }
 
 fn cost() -> Result<()> {
-    let without = median_latency(&run(Probes::Off)?)?;
-    let with = median_latency(&run(Probes::On)?)?;
+    let without = median_latency(&run(Probes::Off, NORMAL)?)?;
+    let with = median_latency(&run(Probes::On, NORMAL)?)?;
     let percent = (with as f64 - without as f64) / without as f64 * 100.0;
     println!("cost: median transfer {without} µs without probes, {with} µs with; {percent:+.1}%");
     ensure!(
@@ -277,19 +307,29 @@ impl Collector {
 }
 
 /// The marker functions are what the probes attach to. Check they survived the
-/// release build's inlining and LTO before measuring anything.
+/// release build, and that they were not folded into one function: if both
+/// symbols share an address, both probes fire on every call and every step
+/// time is wrong.
 fn ensure_markers_survive() -> Result<()> {
     let output = Command::new("nm")
         .arg(ROLLUP_BINARY)
         .output()
         .context("running nm")?;
     let symbols = String::from_utf8_lossy(&output.stdout);
-    for marker in ["rollup_mark_begin", "rollup_mark_end"] {
-        ensure!(
-            symbols.contains(marker),
-            "{marker} is missing from {ROLLUP_BINARY}"
-        );
-    }
+    let address_of = |name: &str| {
+        symbols
+            .lines()
+            .find(|line| line.ends_with(&format!(" {name}")))
+            .and_then(|line| line.split_whitespace().next())
+            .map(str::to_owned)
+    };
+    let begin = address_of("rollup_mark_begin").context("rollup_mark_begin is missing")?;
+    let end = address_of("rollup_mark_end").context("rollup_mark_end is missing")?;
+    ensure!(
+        begin != end,
+        "rollup_mark_begin and rollup_mark_end share address {begin} in {ROLLUP_BINARY}: \
+         the release build folded them, so every step would be measured wrongly"
+    );
     Ok(())
 }
 

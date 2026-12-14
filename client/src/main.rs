@@ -270,14 +270,16 @@ fn scenario(args: &[String]) -> Result<()> {
             let key = solana_keypair::Keypair::new();
             solana_keypair::write_keypair_file(&key, &path)
                 .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
-            fund(
-                &rpc_client,
-                &payer_key,
-                &key.pubkey(),
-                JOIN_LAMPORTS + RENT_RESERVE,
-            )?;
             key
         };
+        // A reused key file starts at zero on a fresh chain, so top up whatever is
+        // missing. Without this, a chain restart makes every run fail at the first
+        // join.
+        let target = JOIN_LAMPORTS + RENT_RESERVE;
+        let balance = rpc_client.get_balance(&key.pubkey())?;
+        if balance < target {
+            fund(&rpc_client, &payer_key, &key.pubkey(), target - balance)?;
+        }
         keys.push((path, key));
     }
 

@@ -2,10 +2,40 @@
 
 - **Status:** complete — built, tested, and measured; evidence in `README.md`.
 - **Course:** Amussis, SVM Engineering cohort.
-- **The rollup is new.** `../Basic_Rollup` (SOL-transfer rollup: HTTP API,
-  sequencer, Agave SVM execution, account state, receipts, optional settlement) is a
-  reference for ideas only; its code is not copied.
-- **Earlier idea kept for reference:** `../CAPSTONE_IDEA.md` (the four-hop ledger).
+- **The rollup is new.** [Basic Rollup](https://github.com/bergabman/Basic_Rollup)
+  (SOL-transfer rollup: HTTP API, sequencer, Agave SVM execution, account state,
+  receipts, optional settlement) is a reference for ideas only; its code is not
+  copied.
+- **Earlier idea kept for reference:** the four-hop ledger (not part of this
+  repository).
+
+## What changed and why
+
+This is the week-2 specification, updated to match the code that was built.
+
+1. **Three metrics became seven.** Ingress, kernel queue delay and sequencer steps
+   could not explain gaps where no code ran, or the cost of the last hop. Off-CPU
+   time, CPU wait, settlement round trip and TCP health answer the questions the
+   first three leave open.
+2. **The XDP send path was dropped for a TC classifier.** There is no UDP target:
+   the rollup is HTTP over TCP. A TC program counts ingress on loopback, which is
+   all the first metric needs; an XDP drop path would have changed traffic the
+   project only wants to observe.
+3. **The chain runs on the Mac, not in the VM.** Surfpool 1.10 has no Linux arm64
+   build. Settlement now includes the VM's virtual network; every run is compared
+   against runs on the same setup (DECISIONS.md §3).
+4. **Measurement attaches to marker functions, not to source lines.** The release
+   build inlines and reorders, so uprobes on ordinary functions are fragile. Two
+   `#[no_mangle]` functions with different bodies survive, and the collector checks
+   their addresses before measuring (DECISIONS.md §8).
+5. **The collector is its own privileged process.** The rollup stays unprivileged;
+   only the collector loads probes and reads maps.
+6. **Transactions are matched by thread order, not only by signature.** Decode and
+   validate run before the signature is parsed, so their markers carry the wire
+   bytes. The collector groups steps between one decode and the next on the single
+   sequencer thread (DECISIONS.md §9).
+7. **Verification became executable.** 31 automated tests, a full normal-load run,
+   and a 5%-median measurement-cost gate; the last measured cost was +0.8%.
 
 ## One sentence
 
@@ -33,9 +63,7 @@ or what to fix first.
 4. **Output files per run** under normal load: a trace for the Firefox Profiler
    and a summary of the numbers (see below).
 
-## The three essential metrics
-
-Proposed set, to be confirmed in the user stories:
+## The first three metrics
 
 | # | Metric | Hook | Question it answers |
 |---|---|---|---|
@@ -61,10 +89,9 @@ and 5 explain gaps the phase timings (3) cannot: time when no code is running.
 ## No XDP send path
 
 The XDP / AF_XDP send path is **dropped**. It needs raw UDP, and there is no UDP
-target: Agave's TPU accepts transactions over QUIC only since 4.0
-(`../agave-repo/agave/CHANGELOG.md`), and Surfpool has no TPU port. All traffic is
-HTTP over TCP. The eBPF programs only observe; they do not change the rollup's
-behaviour.
+target: Agave's TPU accepts transactions over QUIC only since 4.0, and Surfpool has
+no TPU port. All traffic is HTTP over TCP. The eBPF programs only observe; they do
+not change the rollup's behaviour.
 
 ## Not chosen (possible later)
 
@@ -117,27 +144,49 @@ measurements may fit eBPF better than others; part of the work is deciding which
   what it is?".
 - Load scenario: **normal load only**.
 
+## How I verify it is done
+
+- `cargo xtask verify`: rustfmt check, clippy with warnings denied, 31 tests
+  (rollup incl. the HTTP API, collector report, xtask, settlement rules in LiteSVM).
+- `cargo xtask run`: one full normal-load run (10 wallets, 1,200 transfers at 20/s,
+  all leave). It must write `runs/<time>/trace.json` and `summary.json` with all
+  seven metrics, 0 lost events, and every transaction carrying all four steps.
+- `cargo xtask cost`: a run without probes and a run with them; the median
+  transfer may slow by at most 5%. Last result: +0.8%.
+- Every user-story rule maps to a named test or a live result, in the README table.
+- The trace opens in the Firefox Profiler and the architecture matches the source.
+
+## Out of scope
+
+- No consensus, proofs or fraud proofs: the sequencer is trusted.
+- No persisted state: a restart loses rollup balances (locked SOL stays on chain).
+- No XDP/AF_XDP send path, no UDP load, no flood scenario.
+- No multi-sequencer or parallel transaction execution.
+- No authentication on the HTTP API; it binds to loopback.
+- Not a production deployment: no TLS, monitoring stack or high availability.
+
 ## Stack
 
 | Part | Choice | Notes |
 |---|---|---|
-| Rollup | Rust, Agave SVM | new code; `Basic_Rollup` as reference only |
-| Settlement layer | Anchor program, latest stable Anchor | currently `anchor-lang` 1.2.2; the installed CLI is 1.1.2 and needs upgrading. Anchor 2.0 is still a release candidate, so it is not used. |
-| Program tests | LiteSVM | fast in-process tests of the settlement program |
-| Local chain | Surfpool, **inside the Lima VM** | end-to-end settlement flow over JSON-RPC. Installed on macOS (1.2.1), not yet in the VM. |
-| eBPF | Rust with [aya](https://aya-rs.dev) | observation only |
-| Linux environment | Lima VM (`default`: Linux aarch64, 4 CPUs, 4 GiB RAM) | eBPF programs run here; macOS cannot load them |
+| Rollup | Rust 1.100, Agave SVM crates 4.4.1 | new code; `Basic_Rollup` as reference only |
+| Settlement layer | Anchor program, `anchor-lang` 1.2.2 | built with `cargo build-sbf` (Solana CLI 4.4.2) |
+| Program tests | LiteSVM 0.18.4 | fast in-process tests in their own workspace |
+| Local chain | Surfpool 1.10.0, **on the macOS host** | no Linux arm64 build; the VM reaches it at `host.lima.internal:8899` |
+| eBPF | Rust with aya 0.16 / aya-ebpf 0.3, `bpf-linker` 0.13 | observation only |
+| Linux environment | Lima VM (`default`: Linux 7.3 aarch64, 4 CPUs, 4 GiB RAM) | eBPF programs run here; macOS cannot load them |
+| Output | Chrome Trace Event Format | opens directly in the Firefox Profiler |
 
-### Why Surfpool runs inside the VM
+### Why the chain runs on the Mac
 
-- The settlement round trip (metric 6) and TCP health (metric 7) then measure the
-  rollup and the chain, not the VM's virtual network to macOS.
-- eBPF can see both ends of the connection, since both are on the same kernel.
-- One environment to set up, and the demo runs the same way every time.
+The earlier plan had Surfpool in the VM. Surfpool 1.10 publishes no Linux arm64
+binary, and building it there failed on `openssl-sys`; the Solana CLI that deploys
+the program is also macOS-only here. The rollup, client, probes and collector still
+run in the VM.
 
-Cost: Surfpool must be installed in the VM (Linux aarch64), and the VM's 4 CPUs
-are shared by the rollup, Surfpool and the load client, which affects metrics 4
-and 5. Run the same setup for every measurement so runs stay comparable.
+Cost: the settlement round trip (metric 6) and TCP health (metric 7) include the
+VM's virtual network to the Mac. They are comparable between runs on the same
+setup, but are not "same kernel" numbers.
 
 ## Output: one file per run, viewed in the Firefox Profiler
 
@@ -169,17 +218,12 @@ Counters such as packet totals fit `summary.json` better than the timeline.
 Optional extra: `perf record` in the VM, converted with `perf script`, also opens
 in the Firefox Profiler and adds CPU samples with call stacks.
 
-## Open questions
+## Where it ended
 
-- None. Decided 14 December 2026 (see `architecture/workspace.dsl`):
-  - the rollup calls empty marker functions with the transaction signature, and
-    uprobes on them tie kernel events and rollup steps to one transaction;
-  - the collector is its own privileged process; the rollup stays unprivileged;
-  - the load runner is the wallet client's run mode, not a separate program.
+All earlier open questions were decided on 14 December 2026 (see
+`architecture/workspace.dsl` and `DECISIONS.md`): marker functions carry the
+signature, the collector is a separate privileged process, and the load runner is
+the wallet client's `run` mode.
 
-## Next steps
-
-1. User stories (`docs/user-stories.md`).
-2. Architecture diagram.
-3. Upgrade the Anchor CLI, then write the settlement program with LiteSVM tests.
-4. Build a first eBPF probe on the rollup inside the Lima VM.
+The built system and its measured results are in `README.md`; the decisions and
+their costs are in `DECISIONS.md`; the demo is in `DEMO.md`.

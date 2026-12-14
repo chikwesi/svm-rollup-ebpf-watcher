@@ -74,10 +74,9 @@ workspace "Rollup observability" "A new SVM rollup for SOL transfers, settled on
 
         // Inside the rollup
         system.client -> system.rollup.api "Submits transfers, lookups and leave requests" "JSON over HTTP"
-        system.rollup.api -> system.rollup.sequencer "Hands over a transfer"
-        system.rollup.api -> system.rollup.state "Reads balances and receipts"
-        system.rollup.api -> system.rollup.settler "Hands over a leave request"
+        system.rollup.api -> system.rollup.sequencer "Hands over every request: submit, lookup, join, leave"
         system.rollup.sequencer -> system.rollup.state "Commits new balances and the receipt" "Mutex"
+        system.rollup.sequencer -> system.rollup.settler "On a leave request: calls exit and waits for the chain"
         system.rollup.settler -> system.rollup.state "Reads the final balance; removes the wallet after confirmation" "Mutex"
         system.rollup.settler -> surfpool "Sends exit transactions to settle" "Solana transaction, JSON-RPC over HTTP"
         system.probes -> system.rollup.sequencer "Times decode, validate, execute, commit" "uprobes on marker functions"
@@ -145,11 +144,11 @@ workspace "Rollup observability" "A new SVM rollup for SOL transfers, settled on
 
         dynamic system.rollup "flow-leave" "Leave the rollup: the chain pays first, the rollup forgets the wallet only after confirmation; the round trip is metric 6." {
             system.client -> system.rollup.api "Asks to leave"
-            system.rollup.api -> system.rollup.settler "Hands over the leave request"
-            system.rollup.settler -> system.rollup.state "Reads the final balance"
+            system.rollup.api -> system.rollup.sequencer "Hands over the leave request"
+            system.rollup.sequencer -> system.rollup.settler "Reads the final balance and asks the chain to pay"
             system.rollup.settler -> surfpool "Sends exit with the final balance"
             system.probes -> system.rollup.settler "Records the settlement round trip"
-            system.rollup.settler -> system.rollup.state "Removes the wallet after confirmation"
+            system.rollup.sequencer -> system.rollup.state "Removes the wallet after confirmation"
             autolayout lr
         }
 
