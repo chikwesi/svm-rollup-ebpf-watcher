@@ -1,0 +1,20 @@
+[package]
+name = "settlement-tests"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Its own workspace: LiteSVM pulls the v3 Solana crates, the rollup pins Agave 4.4.1.
+[workspace]
+
+[dev-dependencies]
+anchor-lang = "1.2.2"
+litesvm = "0.18"
+settlement = { path = "../settlement", features = ["no-entrypoint"] }
+solana-account = "3"
+solana-instruction = "3"
+solana-keypair = "3"
+solana-message = "4"
+solana-signer = "3"
+solana-transaction = "4"
+solana-transaction-error = "3"

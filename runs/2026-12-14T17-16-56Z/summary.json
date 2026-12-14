@@ -1,0 +1,81 @@
+{
+  "complete": true,
+  "lost_events": 0,
+  "metrics": {
+    "1_ingress": {
+      "bytes": 2870634,
+      "packets": 24200,
+      "where": "loopback"
+    },
+    "2_kernel_queue_delay": {
+      "count": 4898,
+      "p50": 69542,
+      "p90": 140667,
+      "p99": 232418,
+      "unit": "ns"
+    },
+    "3_sequencer_steps": {
+      "commit": {
+        "count": 1200,
+        "p50": 6542,
+        "p90": 9917,
+        "p99": 30084,
+        "unit": "ns"
+      },
+      "decode": {
+        "count": 1200,
+        "p50": 8209,
+        "p90": 18792,
+        "p99": 34792,
+        "unit": "ns"
+      },
+      "execute": {
+        "count": 1200,
+        "p50": 29084,
+        "p90": 37833,
+        "p99": 79001,
+        "unit": "ns"
+      },
+      "settle": {
+        "count": 10,
+        "p50": 511113095,
+        "p90": 515370160,
+        "p99": 515370160,
+        "unit": "ns"
+      },
+      "validate": {
+        "count": 1200,
+        "p50": 69001,
+        "p90": 83292,
+        "p99": 114543,
+        "unit": "ns"
+      }
+    },
+    "4_off_cpu": {
+      "count": 20662,
+      "p50": 640504,
+      "p90": 41933900,
+      "p99": 47514514,
+      "unit": "ns"
+    },
+    "5_cpu_wait": {
+      "count": 20664,
+      "p50": 11125,
+      "p90": 18292,
+      "p99": 42209,
+      "unit": "ns"
+    },
+    "6_settlement_round_trip": {
+      "count": 10,
+      "p50": 511113095,
+      "p90": 515370160,
+      "p99": 515370160,
+      "unit": "ns"
+    },
+    "7_tcp_health": {
+      "retransmits": 0,
+      "scope": "whole machine"
+    }
+  },
+  "transactions": 1200
+}

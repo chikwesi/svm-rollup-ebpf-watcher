@@ -1,0 +1,20 @@
+# Build output, including the nested workspaces in probes/ and programs/.
+target/
+
+# Run output. The one run quoted in the README is kept as evidence.
+runs/*
+!runs/2026-12-14T17-16-56Z/
+!runs/2026-12-14T17-16-56Z/**
+
+# Compiled programs.
+*.so
+
+# Local dev keys and the chain's ledger.
+keys/
+.surfpool/
+
+# Structurizr viewer cache and export; the model is workspace.dsl.
+architecture/.structurizr/
+architecture/workspace.json
+
+.DS_Store

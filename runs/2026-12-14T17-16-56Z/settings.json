@@ -1,0 +1,15 @@
+{
+  "chain": "http://host.lima.internal:8899",
+  "probes": true,
+  "rate_per_second": 20,
+  "seconds": 60,
+  "versions": {
+    "agave_svm": "4.4.1",
+    "anchor_lang": "1.2.2",
+    "kernel": "7.3.0-15-generic",
+    "rollup": "0.1.0",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "wall_clock_seconds": 71.387202535,
+  "wallets": 10
+}

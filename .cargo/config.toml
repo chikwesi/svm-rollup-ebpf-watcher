@@ -1,0 +1,6 @@
+[alias]
+xtask = "run --package xtask --"
+
+[env]
+# The VM's /tmp is a 2 GiB tmpfs that fills while linking the Solana crates.
+ZSTD_SYS_USE_PKG_CONFIG = "1"

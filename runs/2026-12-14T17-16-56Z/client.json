@@ -1,0 +1,11 @@
+{
+  "latency_us": {
+    "p50": 18180,
+    "p90": 18989,
+    "p99": 25337
+  },
+  "rate_per_second": 20,
+  "seconds": 60,
+  "transfers": 1200,
+  "wallets": 10
+}

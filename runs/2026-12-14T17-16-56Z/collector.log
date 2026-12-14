@@ -1,0 +1,2 @@
+collector: attached mark_begin, mark_end, sched_switch, sched_wakeup, retransmit, data_ready, recv, closed, ingress; press Ctrl-C or send SIGTERM to finish
+collector: 121374 events, 1200 transactions, 0 lost; wrote runs/2026-12-14T17-16-56Z
