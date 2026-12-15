@@ -222,6 +222,39 @@ Evidence is named where it exists: a test, a command, or a run under `runs/`.
   to be remembered on the command line.
 - **Would change if:** the VM's `/tmp` is resized, or the crates stop linking zstd.
 
+## 15. Surfpool as the settlement chain
+
+- **Options:** LiteSVM, `solana-test-validator`, or Surfpool.
+- **What happened:** I had trouble getting a chain to run the settlement layer.
+  LiteSVM runs a program inside the test process, but it is not a running chain the
+  rollup can send transactions to over RPC. `solana-test-validator` is a full
+  validator: slower to start and heavier to set up for every run.
+- **Choice:** Surfpool for the running chain. LiteSVM stays, but only for the
+  program's rule tests (§12).
+- **Why:** Surfpool starts fast, needs no validator setup, and answers JSON-RPC like
+  a real cluster, so the rollup settles the same way it would against a real one.
+- **Cost:** Surfpool is not a real validator, and it has no transaction (TPU) port.
+  It also had no Linux arm64 build, which forced it onto the Mac (§3).
+- **Would change if:** I needed validator behaviour Surfpool does not copy, or a
+  UDP/QUIC send path; then `solana-test-validator` would be worth its cost.
+
+## 16. TCP only: no UDP and no XDP send path
+
+- **Options:** keep the planned XDP / AF_XDP fast path, which sends raw UDP, or
+  measure the HTTP-over-TCP traffic the rollup really has.
+- **What happened:** there was no UDP target. Agave's transaction port accepts QUIC
+  only since 4.0, and Surfpool has no transaction port at all.
+- **Choice:** drop the XDP send path. All traffic is HTTP over TCP, and the probes
+  only watch it: a TC classifier counts loopback ingress, kprobes time the TCP
+  receive queue, and a tracepoint counts retransmits.
+- **Why:** a fast path with nothing to send to would measure nothing real, and
+  observing without changing traffic is the point of the project.
+- **Cost:** the kernel-bypass work from week 4 is not in the capstone. Ingress
+  counts all loopback traffic, not only the rollup's, and retransmits are counted
+  for the whole machine.
+- **Would change if:** the chain accepted UDP or QUIC transactions; then an XDP
+  path could be measured against the TCP one.
+
 ## The two decisions I am most sure about
 
 1. **One sequencer thread (§7).** It removes a class of concurrency bugs, and the
