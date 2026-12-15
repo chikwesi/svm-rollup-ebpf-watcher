@@ -1,3 +1,5 @@
+//! `commit`: a wallet joins the rollup by locking its SOL in the treasury.
+
 use anchor_lang::prelude::*;
 
 use crate::{
@@ -6,14 +8,20 @@ use crate::{
     state::{Commitment, Config, Treasury},
 };
 
+/// Accounts for `commit`. The client sends a System `Assign` (wallet to this
+/// program) and then `commit`, in one transaction, so the wallet cannot spend the
+/// locked SOL while it is in the rollup.
 #[derive(Accounts)]
 pub struct Commit<'info> {
+    /// Proves the program was initialized.
     #[account(seeds = [CONFIG_SEED], bump = config.bump)]
     pub config: Account<'info, Config>,
-    /// The wallet locks its own SOL. It signs elsewhere nothing.
+    /// The joining wallet. It must sign: only its owner can lock its SOL.
     pub wallet: Signer<'info>,
+    /// Receives everything above the wallet's rent reserve.
     #[account(mut, seeds = [TREASURY_SEED], bump = treasury.bump)]
     pub treasury: Account<'info, Treasury>,
+    /// Created here, one per wallet. `init` also stops a wallet joining twice.
     #[account(
         init,
         payer = payer,
@@ -22,11 +30,14 @@ pub struct Commit<'info> {
         bump,
     )]
     pub commitment: Account<'info, Commitment>,
+    /// Pays the commitment account's rent (the rollup's fee payer).
     #[account(mut)]
     pub payer: Signer<'info>,
     pub system_program: Program<'info, System>,
 }
 
+/// Moves `balance - WALLET_RENT_RESERVE` lamports to the treasury and records it.
+/// Refuses a wallet with data, or one that would have nothing left to lock.
 pub fn handle_commit(ctx: Context<Commit>) -> Result<()> {
     let wallet = &ctx.accounts.wallet;
     // A program may take over an account only while it has no data.
