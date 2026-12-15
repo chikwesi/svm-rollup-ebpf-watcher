@@ -1,21 +1,18 @@
 # Reflection
 
-> **Write this yourself.** At most 400 words. It is not a summary of the project:
-> it is about you, and what changed in the way you work. The prompts below are
-> only a structure; delete them and write your own sentences.
+**What I would tell myself three months ago**
 
-**What I would tell myself three months ago** (about 130 words)
+That I need to write every code by hand, and not rely on AI. I have learnt that AI
+is part of the modern developer workflow, and it should be used to accelerate
+development, learn new technology, and contribute to existing projects.
 
--
+**What surprised me**
 
-**What surprised me** (about 130 words)
+I was surprised by how much can be done with AI, the various advanced setups that
+can be achieved with harnesses, and also how powerful open-weight models are. I was
+surprised by how welcoming the cohort is to AI. It was truly an AI-first cohort.
 
--
+**What I would build next**
 
-**What I would build next** (about 100 words)
-
--
-
----
-
-Word count: — (must be 400 or fewer)
+I want to build more projects that would help me understand rollups better: from
+MPSC channels to basic eBPF and XDP programs.
